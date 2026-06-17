@@ -238,10 +238,23 @@ def run_pipeline(cfg: Dict[str, Any], *, stage: str = "all", run_metadata: Optio
         regenerate_hard = True
         retrain_enhancer = True
     hard_search_budget = int(hard_cfg.get("search_budget", 4))
-    hard_max_samples = _resolve_max_samples(hard_cfg.get("max_samples", 8), mode=mode)
+    hard_max_samples_value = hard_cfg.get("max_samples", 8)
+    hard_max_samples = _resolve_max_samples(hard_max_samples_value, mode=mode)
     if few_shot_active:
         hard_max_samples = len(dataset)
     hard_target_samples = min(len(dataset), hard_max_samples)
+    if dataset_name == "visa" and mode == "full":
+        if few_shot_active:
+            _warn(
+                "RUN_MODE=full with FEW_SHOT_ROOT set is a few-shot rotation run; "
+                "clear FEW_SHOT_ROOT for full-data ViSA."
+            )
+        elif hard_target_samples < len(dataset):
+            _warn(
+                "RUN_MODE=full with MAX_SAMPLES="
+                f"{hard_max_samples_value!r} uses {hard_target_samples}/{len(dataset)} normal images; "
+                "set MAX_SAMPLES=all for full-data ViSA enhancer training."
+            )
     cache_images = _as_bool(hard_cfg.get("cache_images", False))
     hard_shard_size = int(hard_cfg.get("shard_size", 32))
     backbone = str(model_cfg.get("backbone", "dinov2reg_vit_base_14"))
@@ -257,6 +270,7 @@ def run_pipeline(cfg: Dict[str, Any], *, stage: str = "all", run_metadata: Optio
             "progress": show_progress,
         },
         "data": {
+            "run_family": "few_shot" if few_shot_active else "full_data",
             "dataset": dataset_name,
             "root": str(data_root),
             "configured_root": None if configured_data_root is None else str(configured_data_root),
@@ -329,6 +343,7 @@ def run_pipeline(cfg: Dict[str, Any], *, stage: str = "all", run_metadata: Optio
     summary: Dict[str, Any] = {
         "stage": stage,
         "mode": mode,
+        "run_family": "few_shot" if few_shot_active else "full_data",
         "dataset": dataset_name,
         "seed": seed,
         "device": device,
@@ -1996,7 +2011,7 @@ def _beta_sweep_alias_name(metric_name: str) -> Optional[str]:
 
 
 def _resolve_max_samples(value: Any, *, mode: str) -> int:
-    if mode == "full" and (value is None or str(value).lower() in {"all", "none", "-1"}):
+    if value is None or str(value).strip().lower() in {"all", "none", "-1"}:
         return 10**12
     return int(value)
 

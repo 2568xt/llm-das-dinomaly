@@ -16,6 +16,7 @@ from llm_das_dinomaly.pipelines.server_mvtec import (
     _maybe_disable_legacy_cuda_fusers,
     _resolve_beta_selection_metric,
     _resolve_beta_sweep,
+    _resolve_max_samples,
     _try_summarize_enhancer_checkpoint,
     _try_summarize_hard_cache,
     generate_hard_samples,
@@ -189,6 +190,13 @@ def test_beta_sweep_parsing_normalizes_and_rejects_invalid_values():
         _resolve_beta_selection_metric("pixel_auroc")
 
 
+def test_max_samples_all_is_allowed_outside_full_mode():
+    assert _resolve_max_samples("all", mode="smoke") >= 10**12
+    assert _resolve_max_samples("none", mode="smoke") >= 10**12
+    assert _resolve_max_samples("-1", mode="full") >= 10**12
+    assert _resolve_max_samples("4", mode="full") == 4
+
+
 def test_server_pipeline_reports_missing_checkpoint(tmp_path):
     data_root = _fake_mvtec(tmp_path / "mvtec")
     dinomaly_root = tmp_path / "Dinomaly"
@@ -286,6 +294,11 @@ def test_visa_full_mode_expands_default_category_to_all_visa_classes(tmp_path):
     )
 
     assert summary["dataset"] == "visa"
+    assert summary["run_family"] == "full_data"
+    assert summary["few_shot"]["active"] is False
+    assert summary["few_shot"]["rotation_angles"] == []
+    assert summary["num_base_normal_images"] == summary["num_normal_images"]
+    assert summary["run_config"]["effective_config"]["data"]["run_family"] == "full_data"
     assert summary["categories"] == [
         "candle",
         "capsules",
@@ -300,6 +313,66 @@ def test_visa_full_mode_expands_default_category_to_all_visa_classes(tmp_path):
         "pcb4",
         "pipe_fryum",
     ]
+
+
+def test_visa_full_mode_warns_when_max_samples_is_not_all(tmp_path, capsys):
+    data_root = _fake_visa(tmp_path / "visa", count=5)
+    checkpoint = tmp_path / "model.pth"
+    checkpoint.write_bytes(b"not-used-in-check-stage")
+    dinomaly_root = tmp_path / "Dinomaly"
+    (dinomaly_root / "models").mkdir(parents=True)
+    (dinomaly_root / "models" / "uad.py").write_text("# fake\n", encoding="utf-8")
+
+    summary = run_pipeline(
+        {
+            "runtime": {"mode": "full", "output_root": str(tmp_path / "out"), "device": "cpu"},
+            "data": {
+                "dataset": "visa",
+                "root": str(data_root),
+                "categories": ["candle"],
+                "limit_per_category": 1,
+            },
+            "model": {"dinomaly_root": str(dinomaly_root), "checkpoint_path": str(checkpoint)},
+            "hard_samples": {"max_samples": 4},
+        },
+        stage="check",
+    )
+
+    stderr = capsys.readouterr().err
+    assert "MAX_SAMPLES=4" in stderr
+    assert "set MAX_SAMPLES=all" in stderr
+    assert summary["run_config"]["effective_config"]["hard_samples"]["max_samples"] == 4
+    assert summary["run_config"]["effective_config"]["hard_samples"]["target_samples"] == 4
+
+
+def test_visa_full_mode_warns_when_few_shot_root_is_left_set(tmp_path, capsys):
+    full_root = _fake_visa(tmp_path / "full", count=1)
+    few_shot_root = _fake_visa(tmp_path / "fewshot", count=2)
+    dinomaly_root = tmp_path / "Dinomaly"
+    (dinomaly_root / "models").mkdir(parents=True)
+    (dinomaly_root / "models" / "uad.py").write_text("# fake\n", encoding="utf-8")
+
+    summary = run_pipeline(
+        {
+            "runtime": {"mode": "full", "output_root": str(tmp_path / "out"), "device": "cpu"},
+            "data": {
+                "dataset": "visa",
+                "root": str(full_root),
+                "few_shot_root": str(few_shot_root),
+                "categories": ["candle"],
+                "limit_per_category": 1,
+            },
+            "model": {"dinomaly_root": str(dinomaly_root), "checkpoint_path": ""},
+            "base_training": {"train_if_missing": True, "checkpoint_dir": str(tmp_path / "base")},
+        },
+        stage="check",
+    )
+
+    stderr = capsys.readouterr().err
+    assert "few-shot rotation run" in stderr
+    assert summary["run_family"] == "few_shot"
+    assert summary["few_shot"]["active"] is True
+    assert summary["few_shot"]["rotation_angles"] == [0, 90, 180, 270]
 
 
 def test_few_shot_root_replaces_data_root_and_adds_rotation_views(tmp_path):
@@ -590,6 +663,73 @@ def test_few_shot_all_stage_trains_new_base_and_generates_rotated_hard_samples(t
     assert rotations == [0, 90, 180, 270, 0, 90, 180, 270]
     assert payload["metadata"]["cache_context"]["few_shot"] is True
     assert payload["metadata"]["cache_context"]["rotation_angles"] == [0, 90, 180, 270]
+
+
+def test_visa_full_data_all_stage_uses_all_normals_and_full_enhancer_budget(tmp_path, monkeypatch):
+    data_root = _fake_visa(tmp_path / "visa", count=1)
+    checkpoint = tmp_path / "model.pth"
+    checkpoint.write_bytes(b"full-data-base")
+    dinomaly_root = tmp_path / "Dinomaly"
+    (dinomaly_root / "models").mkdir(parents=True)
+    (dinomaly_root / "models" / "uad.py").write_text("# fake\n", encoding="utf-8")
+    enhancer_calls = []
+
+    def fake_train_enhancer(cache_path, output_path, **kwargs):
+        enhancer_calls.append(kwargs)
+        return {
+            "checkpoint_path": str(output_path),
+            "epochs": kwargs["epochs"],
+            "hidden_dim": kwargs["hidden_dim"],
+            "lr": kwargs["lr"],
+            "reused": False,
+        }
+
+    def build_dummy_wrapper(**kwargs):
+        return _dummy_wrapper(), {"backend": "dummy"}
+
+    monkeypatch.setattr("llm_das_dinomaly.pipelines.server_mvtec.train_enhancer_from_cache", fake_train_enhancer)
+    monkeypatch.setattr("llm_das_dinomaly.pipelines.server_mvtec.build_dinomaly_wrapper", build_dummy_wrapper)
+
+    summary = run_pipeline(
+        {
+            "runtime": {
+                "mode": "full",
+                "output_root": str(tmp_path / "out"),
+                "device": "cpu",
+                "progress": False,
+                "batch_size": 4,
+            },
+            "data": {
+                "dataset": "visa",
+                "root": str(data_root),
+                "categories": ["candle"],
+                "limit_per_category": 1,
+            },
+            "model": {"dinomaly_root": str(dinomaly_root), "checkpoint_path": str(checkpoint)},
+            "few_shot_training": {
+                "enhancer_epochs": 1,
+                "enhancer_hidden_dim": 64,
+                "enhancer_lr": 0.0001,
+            },
+            "hard_samples": {"search_budget": 1, "max_samples": "all", "shard_size": 8},
+            "enhancer": {"epochs": 30, "hidden_dim": 256, "lr": 0.0003, "retrain": True},
+            "evaluation": {"enabled": False},
+        },
+        stage="all",
+    )
+
+    assert enhancer_calls
+    assert enhancer_calls[0]["epochs"] == 30
+    assert enhancer_calls[0]["hidden_dim"] == 256
+    assert enhancer_calls[0]["lr"] == 0.0003
+    assert summary["run_family"] == "full_data"
+    assert summary["few_shot"]["active"] is False
+    assert summary["hard_samples"]["num_candidates"] == 12
+    assert summary["run_config"]["effective_config"]["hard_samples"]["target_samples"] == 12
+    payload = load_tensor_cache(tmp_path / "out" / "hard_samples.pt")
+    assert payload["metadata"]["cache_context"]["dataset"] == "visa"
+    assert payload["metadata"]["cache_context"]["few_shot"] is False
+    assert payload["metadata"]["cache_context"]["rotation_angles"] == []
 
 
 def test_hard_sample_generation_writes_compact_shards_by_default(tmp_path):

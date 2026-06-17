@@ -20,7 +20,8 @@ and higher-risk joint training.
 2. MPDD for a lower-ceiling industrial dataset check with the unified Dinomaly
    base checkpoint path.
 3. ViSA for broader generalization with the preprocessed `VisA_pytorch/1cls`
-   MVTec-like layout.
+   MVTec-like layout, using full-data first and few-shot only when explicitly
+   requested.
 4. Real-IAD only after smaller datasets show stable positive movement.
 
 ## Reporting
@@ -105,20 +106,30 @@ EVAL_BETA_SELECTION_METRIC=image_auroc
 bash scripts/run_server_mvtec.sh configs/server_mvtec.yaml configs/server_paths.env
 ```
 
-For ViSA, prepare the dataset first with the official `1cls` split, then run the
-ViSA server entry point:
+For ViSA, prepare the dataset first with the official `1cls` split, then run
+the ViSA server entry point in full-data mode:
 
 ```dotenv
-FEW_SHOT_ROOT=/path/to/fewshot_visa_1cls
+DATA_ROOT=/path/to/VisA_pytorch/1cls
+FEW_SHOT_ROOT=
 RUN_MODE=full
+MAX_SAMPLES=all
 SEARCH_BUDGET=24
 EVAL_BATCH_SIZE=32
 EVAL_PIXEL_AUPRO=false
+EVAL_FUSION_BETA=0.05
+EVAL_FUSION_BETA_SWEEP=0,0.01,0.05,0.1,0.5
+EVAL_BETA_SELECTION_METRIC=image_auroc
 ```
 
 ```bash
 bash scripts/run_server_visa.sh configs/server_visa.yaml configs/server_paths_visa.env
 ```
+
+For an optional ViSA few-shot rotation run, set `FEW_SHOT_ROOT` to a complete
+`1cls` root. That mode replaces `DATA_ROOT`, trains a new base checkpoint for
+the run, and expands normal images into `0/90/180/270` views before hard-sample
+search.
 
 For enhancer-effectiveness claims, keep the primary beta fixed and use beta
 sweep as evidence rather than as an unbiased final selector:

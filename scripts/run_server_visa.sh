@@ -166,14 +166,16 @@ echo "[llm-das-dinomaly] dataset=${DATASET}"
 echo "[llm-das-dinomaly] mode=${RUN_MODE}"
 echo "[llm-das-dinomaly] stage=${RUN_STAGE}"
 echo "[llm-das-dinomaly] data=${DATA_ROOT:-<none>}"
-if [[ -n "${FEW_SHOT_ROOT:-}" ]]; then
-  echo "[llm-das-dinomaly] few_shot_root=${FEW_SHOT_ROOT}"
-fi
+echo "[llm-das-dinomaly] few_shot_root=${FEW_SHOT_ROOT:-<none>}"
 echo "[llm-das-dinomaly] checkpoint=${CHECKPOINT_PATH:-<auto>}"
 echo "[llm-das-dinomaly] output=${OUTPUT_ROOT}"
 echo "[llm-das-dinomaly] effective_config=${OUTPUT_ROOT}/effective_config.json"
 echo "[llm-das-dinomaly] dinomaly=${DINOMALY_ROOT}"
 echo "[llm-das-dinomaly] base_train_if_missing=${BASE_TRAIN_IF_MISSING}"
+echo "[llm-das-dinomaly] max_samples=${MAX_SAMPLES:-all}"
+echo "[llm-das-dinomaly] search_budget=${SEARCH_BUDGET:-4}"
+echo "[llm-das-dinomaly] eval_beta=${EVAL_FUSION_BETA:-0.05}"
+echo "[llm-das-dinomaly] eval_beta_sweep=${EVAL_FUSION_BETA_SWEEP:-0,0.01,0.05,0.1,0.5}"
 
 python -m llm_das_dinomaly.pipelines.server_mvtec --config "${CONFIG_PATH}" --stage check
 if [[ "${RUN_STAGE}" != "check" ]]; then
