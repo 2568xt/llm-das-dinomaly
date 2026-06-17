@@ -92,11 +92,12 @@ Optional environment overrides:
   third positional argument, for example `eval`.
 - `BATCH_SIZE`: defaults to `16`, matching the official Dinomaly runner's
   batch size for the main server pipeline.
-- `BASE_TRAIN_IF_MISSING`: defaults to `false` for MVTec and `true` for MPDD.
+- `BASE_TRAIN_IF_MISSING`: defaults to `false` for MVTec and `true` for MPDD
+  and ViSA.
 - `BASE_FORCE_RETRAIN`: defaults to `false`; set to `true` with an empty
   `CHECKPOINT_PATH` to rebuild the unified base checkpoint.
-- `BASE_TOTAL_ITERS`: defaults to `10000` for MPDD base training.
-- `BASE_EVAL_INTERVAL`: defaults to `5000` for MPDD base training.
+- `BASE_TOTAL_ITERS`: defaults to `10000` for MPDD and ViSA base training.
+- `BASE_EVAL_INTERVAL`: defaults to `5000` for MPDD and ViSA base training.
 - `FEW_SHOT_BASE_TOTAL_ITERS`: defaults to `2000` and overrides
   `BASE_TOTAL_ITERS` only when `FEW_SHOT_ROOT` is set.
 - `FEW_SHOT_BASE_EVAL_INTERVAL`: defaults to `1000` and overrides
@@ -108,7 +109,8 @@ Optional environment overrides:
 - `FEW_SHOT_ENHANCER_LR`: defaults to `0.0001` and overrides
   `ENHANCER_LR` only when `FEW_SHOT_ROOT` is set.
 - `BASE_CHECKPOINT_DIR`: defaults to `OUTPUT_ROOT/base_checkpoints`.
-- `MAX_SAMPLES`: defaults to `4`; use `all` for a full run.
+- `MAX_SAMPLES`: defaults to `4` for most configs and `all` for ViSA; use
+  `all` for a full-data enhancer run.
 - `SEARCH_BUDGET`: defaults to `4`.
 - `HARD_SAMPLE_SHARD_SIZE`: defaults to `32`; hard samples are saved every
   shard so interrupted runs can resume.
@@ -205,8 +207,9 @@ cost is intentional.
 
 ### Enhancer Evidence Mode
 
-For tracked enhancer experiments, put the sweep and few-shot knobs in the env
-file, not in a one-off shell prefix:
+For tracked enhancer experiments, put the sweep and training knobs in the env
+file, not in a one-off shell prefix. In full-data runs, leave `FEW_SHOT_ROOT`
+empty so the `FEW_SHOT_*` values stay inactive:
 
 ```dotenv
 FEW_SHOT_ENHANCER_EPOCHS=1
@@ -323,23 +326,33 @@ Prepare a server-local env file:
 
 ```bash
 cp configs/server_paths_visa.example.env configs/server_paths_visa.env
-# Edit DATA_ROOT or FEW_SHOT_ROOT, OUTPUT_ROOT, DEVICE, and optional CHECKPOINT_PATH.
+# Edit DATA_ROOT, OUTPUT_ROOT, DEVICE, and optional CHECKPOINT_PATH.
 ```
 
-Recommended ViSA few-shot run. Put these values in
+Recommended ViSA full-data run. Put these values in
 `configs/server_paths_visa.env` for the experiment:
 
 ```dotenv
-FEW_SHOT_ROOT=/path/to/fewshot_visa_1cls
+DATA_ROOT=/path/to/VisA_pytorch/1cls
+FEW_SHOT_ROOT=
 RUN_MODE=full
+MAX_SAMPLES=all
 SEARCH_BUDGET=24
 EVAL_BATCH_SIZE=32
 EVAL_PIXEL_AUPRO=false
+EVAL_FUSION_BETA=0.05
+EVAL_FUSION_BETA_SWEEP=0,0.01,0.05,0.1,0.5
+EVAL_BETA_SELECTION_METRIC=image_auroc
 ```
 
 ```bash
 bash scripts/run_server_visa.sh configs/server_visa.yaml configs/server_paths_visa.env
 ```
+
+For an optional ViSA few-shot rotation run, set `FEW_SHOT_ROOT` to a complete
+MVTec-like `1cls` root. That root replaces `DATA_ROOT`, trains a new run-local
+base checkpoint, and enables `0/90/180/270` normal views. Clear `FEW_SHOT_ROOT`
+again before returning to full-data ViSA.
 
 ## Integration Notes
 

@@ -69,7 +69,9 @@ def test_server_visa_config_allows_empty_checkpoint_env(tmp_path):
     assert cfg["few_shot_training"]["enhancer_epochs"] == "1"
     assert cfg["few_shot_training"]["enhancer_hidden_dim"] == "64"
     assert cfg["few_shot_training"]["enhancer_lr"] == "0.0001"
-    assert cfg["evaluation"]["beta_sweep"] == ""
+    assert cfg["hard_samples"]["max_samples"] == "all"
+    assert cfg["evaluation"]["beta"] == "0.05"
+    assert cfg["evaluation"]["beta_sweep"] == "0,0.01,0.05,0.1,0.5"
     assert cfg["evaluation"]["beta_selection_metric"] == "image_auroc"
 
 
